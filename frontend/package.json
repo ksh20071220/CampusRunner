@@ -10,7 +10,7 @@
     "android:sync": "vite build && cap sync android",
     "android:open": "cap open android",
     "test:tracker": "node --test tests/run-tracker.test.cjs",
-    "test": "node --test tests/run-tracker.test.cjs tests/run-saver.test.mjs tests/university-verification.test.mjs tests/native-geolocation.test.mjs"
+    "test": "node --test tests/run-tracker.test.cjs tests/run-saver.test.mjs tests/university-verification.test.mjs tests/records.test.mjs tests/native-geolocation.test.mjs"
   },
   "dependencies": {
     "@capacitor-community/background-geolocation": "^1.3.2",
