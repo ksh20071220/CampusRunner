@@ -1,0 +1,8 @@
+{
+	"appId": "com.campusrunner.app",
+	"appName": "CampusRunner",
+	"webDir": "dist",
+	"android": {
+		"allowMixedContent": false
+	}
+}
