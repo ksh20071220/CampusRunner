@@ -30,6 +30,27 @@ int cr_origin_allowed(const CrServer *server, const char *origin) {
     }
     return 0;
 }
+const char *cr_client_ip(CrRequest *r, char out[64]) {
+    const char *peer = r->info->remote_addr, *value, *start;
+    size_t length, i;
+    int xff;
+    if (!r->server || !r->server->client_ip_header || (strcmp(peer, "127.0.0.1") && strcmp(peer, "::1"))) return peer;
+    value = mg_get_header(r->conn, r->server->client_ip_header);
+    if (!value) return peer;
+    /* X-Forwarded-For: the right-most entry is the one our own proxy appended. */
+    xff = !mg_strcasecmp(r->server->client_ip_header, "X-Forwarded-For");
+    start = xff && strrchr(value, ',') ? strrchr(value, ',')+1 : value;
+    while (*start == ' ') ++start;
+    length = strlen(start);
+    while (length && start[length-1] == ' ') --length;
+    if (!length || length > 45) return peer;
+    for (i = 0; i < length; ++i) {
+        char c = start[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == ':' || c == '.')) return peer;
+    }
+    memcpy(out, "proxy:", 6); memcpy(out+6, start, length); out[6+length] = 0;
+    return out;
+}
 const char *cr_json_text(const cJSON *obj, const char *key, size_t capacity) {
     cJSON *item = cJSON_GetObjectItemCaseSensitive(obj, key);
     return cJSON_IsString(item) && cr_valid_text(item->valuestring, capacity) ? item->valuestring : NULL;
@@ -158,7 +179,7 @@ static int strict_json_input(const char *text, size_t length) {
     return depth == 0;
 }
 static int valid_headers(CrRequest *r) {
-    static const char *const unique[] = {"Host", "Content-Length", "Authorization", "Origin", "Content-Type", "X-Document-Type", "X-Verification-Consent"};
+    static const char *const unique[] = {"Host", "Content-Length", "Authorization", "Origin", "Content-Type", "X-Document-Type", "X-Verification-Consent", "CF-Connecting-IP", "X-Forwarded-For"};
     unsigned seen = 0;
     int i;
     for (i = 0; i < r->info->num_headers; ++i) {

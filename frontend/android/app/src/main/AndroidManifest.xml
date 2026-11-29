@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- allowBackup=false: 로그인 토큰·임시 GPS 기록이 클라우드/ADB 백업으로 빠져나가지 않게 한다.
+         usesCleartextTraffic=false: http:// 서버 주소로는 통신하지 않는다(https만). -->
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:usesCleartextTraffic="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -23,6 +29,14 @@
             </intent-filter>
 
         </activity>
+
+        <!-- 플러그인 기본값은 exported=true라 다른 앱이 위치 서비스에 연결할 수 있다. 앱 내부 전용으로 막는다. -->
+        <service
+            android:name="com.equimaps.capacitor_background_geolocation.BackgroundGeolocationService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="location"
+            tools:replace="android:exported" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

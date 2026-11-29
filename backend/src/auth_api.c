@@ -61,7 +61,10 @@ static int auth_limit(CrRequest *r) {
     stmt = cr_db_prepare(r->db, "INSERT INTO auth_limits(ip,window_at,attempts) VALUES(?,?,1) "
         "ON CONFLICT(ip) DO UPDATE SET attempts=attempts+1 RETURNING attempts");
     if (!stmt) goto fail;
-    sqlite3_bind_text(stmt, 1, r->info->remote_addr, -1, SQLITE_TRANSIENT);
+    {
+        char proxied[64];
+        sqlite3_bind_text(stmt, 1, cr_client_ip(r, proxied), -1, SQLITE_TRANSIENT);
+    }
     sqlite3_bind_int64(stmt, 2, now);
     step = sqlite3_step(stmt);
     if (step == SQLITE_ROW) attempts = sqlite3_column_int(stmt, 0);
@@ -92,6 +95,67 @@ static int valid_nickname(const char *s) {
         if (++count > CR_NICKNAME_MAX) return 0;
     }
     return count >= CR_NICKNAME_MIN;
+}
+/* Server-side password policy for new passwords (register / change). Login
+ * still accepts older passwords so no existing account is locked out. */
+static int weak_password(const char *password) {
+    static const char *const common[] = {
+        "password", "password1", "password12", "password123", "password1234", "passw0rd", "p@ssw0rd",
+        "qwerty123", "qwertyui", "qwer1234", "asdf1234", "zxcv1234", "1q2w3e4r", "1q2w3e4r5t", "q1w2e3r4",
+        "abcd1234", "abc12345", "a1234567", "admin123", "welcome1", "letmein1", "test1234", "aa123456",
+        "iloveyou1", "sunshine1", "princess1", "football1", "baseball1", "dragon12", "monkey12", "campusrunner1"
+    };
+    char lower[129];
+    size_t i, length = strlen(password);
+    int digit = 0, other = 0, same = 1;
+    if (length < 8 || length > 128) return 1;
+    for (i = 0; i < length; ++i) {
+        unsigned char c = (unsigned char)password[i];
+        if (c >= '0' && c <= '9') digit = 1; else other = 1;
+        if (password[i] != password[0]) same = 0;
+        lower[i] = (char)(c >= 'A' && c <= 'Z' ? c+32 : c);
+    }
+    lower[length] = 0;
+    if (!digit || !other || same) return 1;
+    for (i = 0; i < sizeof(common)/sizeof(common[0]); ++i) if (!strcmp(lower, common[i])) return 1;
+    return 0;
+}
+/* Per-account failed-login lockout. The per-IP limit alone is weak behind a
+ * shared proxy/tunnel and against distributed guessing. */
+#define LOGIN_FAILURE_WINDOW 900
+#define LOGIN_FAILURE_LIMIT 10
+static int login_locked(CrRequest *r, const char *nickname) {
+    sqlite3_stmt *stmt = cr_db_prepare(r->db, "SELECT failures,window_at FROM login_failures WHERE nickname=?");
+    sqlite3_int64 now = (sqlite3_int64)time(NULL);
+    int step, locked = 0;
+    if (!stmt) return -1;
+    sqlite3_bind_text(stmt, 1, nickname, -1, SQLITE_TRANSIENT);
+    step = sqlite3_step(stmt);
+    if (step == SQLITE_ROW && sqlite3_column_int(stmt, 0) >= LOGIN_FAILURE_LIMIT &&
+        sqlite3_column_int64(stmt, 1) > now-LOGIN_FAILURE_WINDOW) {
+        sqlite3_int64 left = sqlite3_column_int64(stmt, 1)+LOGIN_FAILURE_WINDOW-now;
+        r->retry_after_seconds = left > 0 ? (int)left : 1;
+        locked = 1;
+    }
+    sqlite3_finalize(stmt);
+    return step == SQLITE_ROW || step == SQLITE_DONE ? locked : -1;
+}
+static void login_record(CrRequest *r, const char *nickname, int success) {
+    sqlite3_stmt *stmt;
+    sqlite3_int64 now = (sqlite3_int64)time(NULL);
+    if (success) {
+        stmt = cr_db_prepare(r->db, "DELETE FROM login_failures WHERE nickname=?");
+        if (stmt) { sqlite3_bind_text(stmt, 1, nickname, -1, SQLITE_TRANSIENT); sqlite3_step(stmt); sqlite3_finalize(stmt); }
+        return;
+    }
+    stmt = cr_db_prepare(r->db, "DELETE FROM login_failures WHERE window_at<=?");
+    if (stmt) { sqlite3_bind_int64(stmt, 1, now-LOGIN_FAILURE_WINDOW); sqlite3_step(stmt); sqlite3_finalize(stmt); }
+    stmt = cr_db_prepare(r->db, "INSERT INTO login_failures(nickname,window_at,failures) VALUES(?,?,1) "
+        "ON CONFLICT(nickname) DO UPDATE SET failures=failures+1");
+    if (stmt) {
+        sqlite3_bind_text(stmt, 1, nickname, -1, SQLITE_TRANSIENT); sqlite3_bind_int64(stmt, 2, now);
+        sqlite3_step(stmt); sqlite3_finalize(stmt);
+    }
 }
 typedef struct {
     unsigned char salt[16], hash[32];
@@ -170,6 +234,11 @@ static int sign_in(CrRequest *r, int registering) {
         (registering && !cr_json_integer(cJSON_GetObjectItemCaseSensitive(r->body, "university_id"), 1, 2147483647, &university_id)))
         return cr_error(r, 400, "invalid_credentials_format");
     if (registering && !valid_nickname(name)) return cr_error(r, 400, "invalid_nickname");
+    if (registering && weak_password(password)) return cr_error(r, 400, "weak_password");
+    if (!registering) {
+        int locked = login_locked(r, name);
+        if (locked) return cr_error(r, locked < 0 ? 500 : 429, locked < 0 ? "database_error" : "account_locked");
+    }
     if (registering) {
         if (!cr_random(salt, sizeof(salt)) || !cr_password(password, salt, iterations, hash)) return cr_error(r, 500, "crypto_error");
     } else {
@@ -184,7 +253,10 @@ static int sign_in(CrRequest *r, int registering) {
         sqlite3_finalize(stmt); stmt = NULL;
         if (step != SQLITE_ROW && step != SQLITE_DONE) return cr_error(r, 500, "database_error");
         if (!cr_password(password, salt, iterations, hash)) return cr_error(r, 500, "crypto_error");
-        if (!r->member_id || !cr_equal(hash, expected, 32)) return cr_error(r, 401, "invalid_credentials");
+        if (!r->member_id || !cr_equal(hash, expected, 32)) {
+            login_record(r, name, 0);
+            return cr_error(r, 401, "invalid_credentials");
+        }
     }
     if (!cr_db_exec(r->db, "BEGIN IMMEDIATE")) return cr_error(r, 503, "database_busy");
     if (!registering) {
@@ -209,6 +281,7 @@ static int sign_in(CrRequest *r, int registering) {
     if (!body) goto fail;
     cJSON_AddStringToObject(body, "token", token); cJSON_AddNumberToObject(body, "expires_at", (double)expires);
     if (!cr_db_exec(r->db, "COMMIT")) { cJSON_Delete(body); goto fail; }
+    if (!registering) login_record(r, name, 1);
     return cr_reply(r, registering ? 201 : 200, body);
 fail:
     sqlite3_finalize(stmt); cr_db_exec(r->db, "ROLLBACK");
@@ -237,6 +310,7 @@ static int account_change(CrRequest *r, int deleting) {
         (deleting ? (!confirmation || strcmp(confirmation, "DELETE")) : (!next || strlen(next) < 8)))
         return cr_error(r, 400, deleting ? "invalid_account_deletion" : "invalid_password_change");
     if (!deleting && !strcmp(password, next)) return cr_error(r, 400, "password_unchanged");
+    if (!deleting && weak_password(next)) return cr_error(r, 400, "weak_password");
     limit = auth_limit(r);
     if (limit <= 0) return cr_error(r, limit ? 503 : 429, limit ? "database_busy" : "auth_rate_limited");
     result = confirm_password(r, password, &checked);

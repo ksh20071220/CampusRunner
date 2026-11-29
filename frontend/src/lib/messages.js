@@ -38,6 +38,8 @@ const API_MESSAGES = {
   invalid_credentials: "닉네임 또는 비밀번호가 맞지 않아요.",
   invalid_credentials_format: "비밀번호는 8~64자, 앞뒤 공백 없이 입력해 주세요.",
   nickname_taken: "이미 사용 중인 닉네임이에요.",
+  weak_password: "너무 쉬운 비밀번호예요. 숫자와 문자를 섞고 흔한 비밀번호는 피해 주세요.",
+  account_locked: "비밀번호를 여러 번 틀려 이 계정의 로그인을 잠시 막았어요. 15분 뒤 다시 시도해 주세요.",
   invalid_nickname: "닉네임은 한글·영문·숫자 2~12자로 입력해 주세요.",
   invalid_profile: "닉네임은 한글·영문·숫자 2~12자로 입력해 주세요.",
   invalid_university: "학교를 다시 선택해 주세요.",

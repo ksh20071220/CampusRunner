@@ -82,6 +82,7 @@ static int serve(int argc, char **argv) {
     const char *db = argc > 1 ? argv[1] : "campus.sqlite3";
     const char *listen = argc > 2 ? argv[2] : "127.0.0.1:8080";
     const char *admin = getenv("CR_ADMIN_TOKEN"), *origin = getenv("CR_ALLOWED_ORIGIN");
+    const char *ip_header = getenv("CR_CLIENT_IP_HEADER");
     const char *options[] = {"listening_ports", listen, "num_threads", "4", "request_timeout_ms", "15000",
         "enable_keep_alive", "no", "max_request_size", "16384", "decode_url", "no",
         "access_control_allow_methods", "", NULL};
@@ -96,6 +97,12 @@ static int serve(int argc, char **argv) {
 #endif
         return cr_create_admin(argv[2], argv[3]);
     }
+    if (argc == 4 && !strcmp(argv[1], "--reset-admin-password")) {
+#ifndef _WIN32
+        umask(0077);
+#endif
+        return cr_reset_admin_password(argv[2], argv[3]);
+    }
     if (argc > 3 || !*db || !*listen) { fprintf(stderr, "Usage: campus_server [database.sqlite3] [IPv4:port]\n"); return 2; }
     if (!valid_listen(listen)) {
         fprintf(stderr, "Listen address must be an IPv4 address and port.\n"); return 2;
@@ -106,6 +113,10 @@ static int serve(int argc, char **argv) {
     if (!valid_origin_list(origin)) {
         fprintf(stderr, "CR_ALLOWED_ORIGIN must be one http(s) origin or a comma-separated list (max 8).\n"); return 2;
     }
+    if (ip_header && !*ip_header) ip_header = NULL;
+    if (ip_header && strcmp(ip_header, "CF-Connecting-IP") && strcmp(ip_header, "X-Forwarded-For")) {
+        fprintf(stderr, "CR_CLIENT_IP_HEADER must be CF-Connecting-IP or X-Forwarded-For.\n"); return 2;
+    }
 #ifndef _WIN32
     /* SQLite DB, WAL and journal files contain personal data. */
     umask(0077);
@@ -113,7 +124,7 @@ static int serve(int argc, char **argv) {
     if (!cr_db_init(db)) return 1;
     /* Return value is a feature bitset; zero is normal for a plain HTTP build. */
     mg_init_library(0);
-    server.db_path = db; server.admin_token = admin; server.allowed_origin = origin;
+    server.db_path = db; server.admin_token = admin; server.allowed_origin = origin; server.client_ip_header = ip_header;
     memset(&callbacks, 0, sizeof(callbacks));
     ctx = mg_start(&callbacks, &server, options);
     if (!ctx) { mg_exit_library(); fprintf(stderr, "Cannot listen on %s. Check port availability.\n", listen); return 1; }

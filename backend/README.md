@@ -48,7 +48,7 @@ Invoke-RestMethod "http://127.0.0.1:8080/api/universities?q=$q"
 
 ## 2. 프런트엔드와 연결
 
-`examples/api-client.js`를 ES 모듈로 가져오세요. 기본 허용 Origin은 `http://localhost:5173`입니다. 다른 개발 주소를 쓸 경우 서버 실행 전에 `$env:CR_ALLOWED_ORIGIN = 'http://localhost:3000'`처럼 **실제 프런트엔드 Origin**을 지정합니다. 뒤에 `/`를 붙이지 않습니다. 안드로이드 앱(`https://localhost`)도 허용하려면 `'https://웹주소,https://localhost'`처럼 공백 없이 쉼표로 최대 8개까지 나열합니다.
+`examples/api-client.js`를 ES 모듈로 가져오세요. 기본 허용 Origin은 `http://localhost:5173`입니다. 다른 개발 주소를 쓸 경우 서버 실행 전에 `$env:CR_ALLOWED_ORIGIN = 'http://localhost:3000'`처럼 **실제 프런트엔드 Origin**을 지정합니다. 뒤에 `/`를 붙이지 않습니다. 안드로이드 앱(`https://localhost`)도 허용하려면 `'https://웹주소,https://localhost'`처럼 공백 없이 쉼표로 최대 8개까지 나열합니다. 리버스 프록시·터널 뒤에서는 `CR_CLIENT_IP_HEADER`를 `CF-Connecting-IP`(Cloudflare) 또는 `X-Forwarded-For`(Caddy 등)로 지정해야 로그인 시도 제한이 접속자별로 나뉩니다(127.0.0.1에서 온 요청에만 적용). 관리자 비밀번호 교체는 서버를 끈 뒤 `.\reset-admin-password.ps1`.
 
 ```javascript
 import { CampusRunnerApi } from './api-client.js';

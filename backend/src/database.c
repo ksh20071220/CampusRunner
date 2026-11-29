@@ -134,6 +134,7 @@ int cr_db_init(const char *path) {
         "admin_id INTEGER NOT NULL REFERENCES administrators(id) ON DELETE CASCADE,expires_at INTEGER NOT NULL);"
         "CREATE TABLE IF NOT EXISTS admin_login_limit(id INTEGER PRIMARY KEY CHECK(id=1),"
         "window_at INTEGER NOT NULL,attempts INTEGER NOT NULL);"
+        "CREATE TABLE IF NOT EXISTS login_failures(nickname TEXT PRIMARY KEY,window_at INTEGER NOT NULL,failures INTEGER NOT NULL);"
         "COMMIT;");
     if (ok) {
         const char *seed = getenv("CR_SEED_UNIVERSITIES");

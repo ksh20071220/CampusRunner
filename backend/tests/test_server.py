@@ -41,7 +41,7 @@ class ServerTests(unittest.TestCase):
 
     def start(self):
         env = dict(os.environ, CR_ADMIN_TOKEN=ADMIN, CR_ALLOWED_ORIGIN='http://localhost:5173,https://localhost',
-                   CR_SEED_UNIVERSITIES=getattr(self, 'seed_catalog', '0'))
+                   CR_CLIENT_IP_HEADER='CF-Connecting-IP', CR_SEED_UNIVERSITIES=getattr(self, 'seed_catalog', '0'))
         self.log = open(self.cwd / 'server.log', 'ab')
         self.process = subprocess.Popen([str(EXE), str(self.db), f'127.0.0.1:{self.port}'],
                                         cwd=self.cwd, env=env, stdout=self.log, stderr=self.log)
@@ -132,6 +132,21 @@ class ServerTests(unittest.TestCase):
         for _ in range(9):
             self.call('POST', login, {'username': 'admin', 'password': 'wrong'}, expected=401)
         self.call('POST', login, {'username': 'admin', 'password': password}, expected=429)
+
+    def test_admin_password_reset_revokes_sessions(self):
+        old, new = 'fixture-admin-password-2026', 'replacement-admin-secret-2026'
+        subprocess.run([str(EXE), '--create-admin', str(self.db), 'admin'], input=old+'\n', text=True, capture_output=True, check=True)
+        login = '/api/admin/auth/login'
+        token = self.call('POST', login, {'username': 'admin', 'password': old})['token']
+        reset = [str(EXE), '--reset-admin-password', str(self.db)]
+        self.assertEqual(subprocess.run(reset + ['nobody'], input=new+'\n', text=True, capture_output=True).returncode, 3)
+        self.assertEqual(subprocess.run(reset + ['admin'], input='short\n', text=True, capture_output=True).returncode, 2)
+        result = subprocess.run(reset + ['admin'], input=new+'\n', text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(new, result.stdout + result.stderr)
+        self.call('GET', '/api/admin/university-verifications', token=token, expected=403)
+        self.call('POST', login, {'username': 'admin', 'password': old}, expected=401)
+        self.call('POST', login, {'username': 'admin', 'password': new})
 
     def proof_image(self, request_id, token, admin=False, expected=200):
         root = '/api/admin/university-verifications' if admin else '/api/me/university-verifications'
@@ -722,6 +737,11 @@ class ServerTests(unittest.TestCase):
                                         capture_output=True, timeout=5)
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertFalse(db.exists())
+        db = self.cwd / 'invalid-ip-header.sqlite3'
+        result = subprocess.run([str(EXE), str(db), '127.0.0.1:8080'], env=dict(os.environ, CR_ALLOWED_ORIGIN='http://localhost:5173',
+                                CR_ADMIN_TOKEN=ADMIN, CR_CLIENT_IP_HEADER='X-Real-IP'), capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertFalse(db.exists())
 
     def test_concurrent_fresh_database_migration(self):
         database = self.cwd / 'concurrent.sqlite3'
@@ -945,6 +965,40 @@ class ServerTests(unittest.TestCase):
         self.call('PATCH', '/api/me/password', {'current_password': 'Strong-pass-123!', 'new_password': 'New-password-123!'}, token=account['token'], expected=429)
         self.call('DELETE', '/api/me', {'password': 'Strong-pass-123!', 'confirmation': 'DELETE'}, token=account['token'], expected=429)
         self.call('GET', '/api/me', token=account['token'])
+
+    def test_weak_new_passwords_are_rejected(self):
+        for weak in ['password123', 'PASSWORD123', '12345678', 'abcdefgh', '11111111', 'qwer1234']:
+            self.call('POST', '/api/auth/register', {'nickname': 'weakling', 'password': weak, 'university_id': 1}, expected=400)
+        account = self.register(verified=False)
+        self.call('PATCH', '/api/me/password', {'current_password': 'Strong-pass-123!', 'new_password': 'password1234'},
+                  token=account['token'], expected=400)
+        self.call('GET', '/api/me', token=account['token'])
+
+    def test_repeated_failed_logins_lock_only_that_account(self):
+        self.register(verified=False)
+        self.register('otherone', verified=False)
+        for _ in range(10):
+            self.call('POST', '/api/auth/login', {'nickname': 'runner', 'password': 'wrong-password-1'}, expected=401)
+        locked = self.call('POST', '/api/auth/login', {'nickname': 'runner', 'password': 'Strong-pass-123!'}, expected=429)
+        self.assertEqual(locked['error'], 'account_locked')
+        self.call('POST', '/api/auth/login', {'nickname': 'otherone', 'password': 'Strong-pass-123!'})
+        with contextlib.closing(sqlite3.connect(self.db)) as db:
+            db.execute('UPDATE login_failures SET window_at=0')
+            db.commit()
+        self.call('POST', '/api/auth/login', {'nickname': 'runner', 'password': 'Strong-pass-123!'})
+        with contextlib.closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM login_failures WHERE nickname='runner'").fetchone()[0], 0)
+
+    def test_trusted_proxy_header_separates_client_limits(self):
+        with contextlib.closing(sqlite3.connect(self.db)) as db:
+            db.execute("INSERT OR REPLACE INTO auth_limits(ip,window_at,attempts) VALUES('127.0.0.1',strftime('%s','now'),30)")
+            db.commit()
+        self.call('POST', '/api/auth/login', {'nickname': 'nobody', 'password': 'Strong-pass-123!'}, expected=429)
+        self.call('POST', '/api/auth/login', {'nickname': 'nobody', 'password': 'Strong-pass-123!'},
+                  headers={'CF-Connecting-IP': '203.0.113.7'}, expected=401)
+        # Malformed proxy values fall back to the socket address.
+        self.call('POST', '/api/auth/login', {'nickname': 'nobody', 'password': 'Strong-pass-123!'},
+                  headers={'CF-Connecting-IP': '203.0.113.7; DROP'}, expected=429)
 
     def test_revoked_sessions_cannot_complete_waiting_writes(self):
         account = self.register(verified=False)
