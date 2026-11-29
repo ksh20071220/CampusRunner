@@ -62,6 +62,22 @@ static int valid_origin(const char *text) {
     }
     return !*p || (*p == ':' && valid_port(p+1));
 }
+/* One origin, or up to 8 comma-separated origins without spaces
+ * (e.g. "https://x.trycloudflare.com,https://localhost" for the Android app). */
+static int valid_origin_list(const char *text) {
+    char item[257];
+    int count = 0;
+    if (strlen(text) > 2048) return 0;
+    for (;;) {
+        const char *end = strchr(text, ',');
+        size_t length = end ? (size_t)(end-text) : strlen(text);
+        if (!length || length >= sizeof(item) || ++count > 8) return 0;
+        memcpy(item, text, length); item[length] = 0;
+        if (!valid_origin(item)) return 0;
+        if (!end) return 1;
+        text = end+1;
+    }
+}
 static int serve(int argc, char **argv) {
     const char *db = argc > 1 ? argv[1] : "campus.sqlite3";
     const char *listen = argc > 2 ? argv[2] : "127.0.0.1:8080";
@@ -87,8 +103,8 @@ static int serve(int argc, char **argv) {
     if (admin && (strlen(admin) < 32 || strlen(admin) > 256)) { fprintf(stderr, "CR_ADMIN_TOKEN must have 32-256 ASCII characters.\n"); return 2; }
     if (admin) for (i = 0; admin[i]; ++i) if ((unsigned char)admin[i] < 33 || (unsigned char)admin[i] > 126) return 2;
     if (!origin) origin = "http://localhost:5173";
-    if (!valid_origin(origin)) {
-        fprintf(stderr, "CR_ALLOWED_ORIGIN must be a single http(s) origin.\n"); return 2;
+    if (!valid_origin_list(origin)) {
+        fprintf(stderr, "CR_ALLOWED_ORIGIN must be one http(s) origin or a comma-separated list (max 8).\n"); return 2;
     }
 #ifndef _WIN32
     /* SQLite DB, WAL and journal files contain personal data. */

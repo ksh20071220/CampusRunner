@@ -22,6 +22,7 @@ typedef struct {
 int cr_api_handler(struct mg_connection *conn, void *data);
 int cr_reply(CrRequest *r, int status, cJSON *body);
 int cr_error(CrRequest *r, int status, const char *code);
+int cr_origin_allowed(const CrServer *server, const char *origin);
 int cr_json_integer(const cJSON *item, int64_t min, int64_t max, int64_t *value);
 const char *cr_json_text(const cJSON *object, const char *key, size_t capacity);
 int cr_authenticate(CrRequest *r);

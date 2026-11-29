@@ -14,6 +14,22 @@ int cr_json_integer(const cJSON *item, int64_t min, int64_t max, int64_t *value)
     if (!isfinite(n) || n < (double)min || n > (double)max || floor(n) != n) return 0;
     *value = (int64_t)n; return 1;
 }
+/* allowed_origin is one origin or a comma-separated list validated at startup
+ * (e.g. the web tunnel address plus the Android app's https://localhost). */
+int cr_origin_allowed(const CrServer *server, const char *origin) {
+    const char *p = server ? server->allowed_origin : NULL;
+    size_t length;
+    if (!p || !origin || !*origin) return 0;
+    length = strlen(origin);
+    while (*p) {
+        const char *end = strchr(p, ',');
+        size_t item = end ? (size_t)(end-p) : strlen(p);
+        if (item == length && !memcmp(p, origin, length)) return 1;
+        if (!end) break;
+        p = end+1;
+    }
+    return 0;
+}
 const char *cr_json_text(const cJSON *obj, const char *key, size_t capacity) {
     cJSON *item = cJSON_GetObjectItemCaseSensitive(obj, key);
     return cJSON_IsString(item) && cr_valid_text(item->valuestring, capacity) ? item->valuestring : NULL;
@@ -47,7 +63,7 @@ int cr_reply(CrRequest *r, int status, cJSON *body) {
     mg_printf(r->conn, "HTTP/1.1 %d %s\r\nContent-Type: application/json; charset=utf-8\r\n"
         "Content-Length: %zu\r\nConnection: close\r\nCache-Control: no-store\r\n"
         "X-Content-Type-Options: nosniff\r\nVary: Origin\r\nAccess-Control-Expose-Headers: Retry-After\r\n", status, reason, strlen(text));
-    if (origin && r->server->allowed_origin && !strcmp(origin, r->server->allowed_origin))
+    if (origin && cr_origin_allowed(r->server, origin))
         mg_printf(r->conn, "Access-Control-Allow-Origin: %s\r\n"
             "Access-Control-Allow-Methods: GET, POST, PATCH, DELETE, OPTIONS\r\n"
             "Access-Control-Allow-Headers: Authorization, Content-Type, X-Document-Type, X-Verification-Consent\r\n", origin);
@@ -319,7 +335,7 @@ int cr_api_handler(struct mg_connection *conn, void *data) {
     path = r.info->local_uri; method = r.info->request_method;
     if (!path || !method || strchr(path, '%') || !valid_headers(&r)) return cr_error(&r, 400, "invalid_request");
     origin = mg_get_header(conn, "Origin");
-    if (origin && (!r.server->allowed_origin || strcmp(origin, r.server->allowed_origin))) return cr_error(&r, 403, "origin_not_allowed");
+    if (origin && !cr_origin_allowed(r.server, origin)) return cr_error(&r, 403, "origin_not_allowed");
     if (!strcmp(method, "OPTIONS")) return cr_reply(&r, 204, NULL);
     if (!valid_query(r.info->query_string)) return cr_error(&r, 400, "invalid_query");
     if (!cr_db_open(r.server->db_path, &r.db)) { status = cr_error(&r, 503, "database_unavailable"); goto done; }

@@ -72,6 +72,27 @@ static int auth_limit(CrRequest *r) {
 fail:
     sqlite3_finalize(stmt); cr_db_exec(r->db, "ROLLBACK"); return -1;
 }
+/* New nicknames: 2..12 characters of ASCII letters/digits or precomposed
+ * Hangul syllables (U+AC00..U+D7A3, 3-byte UTF-8). Login keeps accepting
+ * older names so existing accounts are not locked out. */
+#define CR_NICKNAME_MIN 2
+#define CR_NICKNAME_MAX 12
+static int valid_nickname(const char *s) {
+    const unsigned char *p = (const unsigned char *)s;
+    int count = 0;
+    if (!p) return 0;
+    while (*p) {
+        if ((*p >= '0' && *p <= '9') || (*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z')) {
+            ++p;
+        } else if ((p[0] & 0xF0) == 0xE0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80) {
+            unsigned cp = ((unsigned)(p[0] & 0x0F) << 12) | ((unsigned)(p[1] & 0x3F) << 6) | (unsigned)(p[2] & 0x3F);
+            if (cp < 0xAC00 || cp > 0xD7A3) return 0;
+            p += 3;
+        } else return 0;
+        if (++count > CR_NICKNAME_MAX) return 0;
+    }
+    return count >= CR_NICKNAME_MIN;
+}
 typedef struct {
     unsigned char salt[16], hash[32];
     int iterations;
@@ -117,7 +138,7 @@ static int session_insert(CrRequest *r, char token[65], int64_t *expires) {
     int step;
     int64_t now = (int64_t)time(NULL);
     if (!cr_new_token(token, digest)) return 0;
-    *expires = now+604800;
+    *expires = now+2592000; /* 30 days: the app keeps members signed in on their own phone */
     stmt = cr_db_prepare(r->db, "DELETE FROM sessions WHERE expires_at<=?");
     if (!stmt) return 0;
     sqlite3_bind_int64(stmt, 1, now); step = sqlite3_step(stmt); sqlite3_finalize(stmt);
@@ -148,6 +169,7 @@ static int sign_in(CrRequest *r, int registering) {
     if (!name || !password || strlen(password) < 8 || cJSON_GetArraySize(r->body) != (registering ? 3 : 2) ||
         (registering && !cr_json_integer(cJSON_GetObjectItemCaseSensitive(r->body, "university_id"), 1, 2147483647, &university_id)))
         return cr_error(r, 400, "invalid_credentials_format");
+    if (registering && !valid_nickname(name)) return cr_error(r, 400, "invalid_nickname");
     if (registering) {
         if (!cr_random(salt, sizeof(salt)) || !cr_password(password, salt, iterations, hash)) return cr_error(r, 500, "crypto_error");
     } else {
@@ -278,7 +300,7 @@ static int update_profile(CrRequest *r) {
     int64_t id = 0;
     sqlite3_stmt *stmt = NULL;
     int step, response = 500;
-    if ((!nick && !uni) || (nick && !name) || (uni && !cr_json_integer(uni, 1, 2147483647, &id)) ||
+    if ((!nick && !uni) || (nick && !valid_nickname(name)) || (uni && !cr_json_integer(uni, 1, 2147483647, &id)) ||
         cJSON_GetArraySize(r->body) != (nick != NULL)+(uni != NULL)) return cr_error(r, 400, "invalid_profile");
     step = cr_begin_member_write(r);
     if (step) return cr_error(r, step, step == 401 ? "authentication_required" : step == 503 ? "database_busy" : "database_error");

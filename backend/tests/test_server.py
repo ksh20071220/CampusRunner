@@ -40,7 +40,7 @@ class ServerTests(unittest.TestCase):
         self.call('POST', '/api/universities', {'id': 2, 'name': '연세대학교'}, token=ADMIN, expected=201)
 
     def start(self):
-        env = dict(os.environ, CR_ADMIN_TOKEN=ADMIN, CR_ALLOWED_ORIGIN='http://localhost:5173',
+        env = dict(os.environ, CR_ADMIN_TOKEN=ADMIN, CR_ALLOWED_ORIGIN='http://localhost:5173,https://localhost',
                    CR_SEED_UNIVERSITIES=getattr(self, 'seed_catalog', '0'))
         self.log = open(self.cwd / 'server.log', 'ab')
         self.process = subprocess.Popen([str(EXE), str(self.db), f'127.0.0.1:{self.port}'],
@@ -177,7 +177,7 @@ class ServerTests(unittest.TestCase):
             self.assertNotIn(account['token'].encode(), self.db.read_bytes())
 
     def test_real_multi_user_aggregation(self):
-        a, b, c = self.register('a'), self.register('b'), self.register('c', 2)
+        a, b, c = self.register('runnera'), self.register('runnerb'), self.register('runnerc', 2)
         first = self.call('POST', '/api/runs', self.run_body('a1'), token=a['token'], expected=201)
         self.call('POST', '/api/runs', self.run_body('a2', start=1100), token=a['token'], expected=201)
         self.call('POST', '/api/runs', self.run_body('b1'), token=b['token'], expected=201)
@@ -197,7 +197,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(stats['accepted_runs'], 2)
 
     def test_single_university_stats_keep_global_rank_and_verification_rules(self):
-        a, b = self.register('a'), self.register('b', 2)
+        a, b = self.register('runnera'), self.register('runnerb', 2)
         unverified = self.register('unverified', verified=False)
         self.call('POST', '/api/runs', self.run_body('a'), token=a['token'], expected=201)
         self.call('POST', '/api/runs', self.run_body('b', degrees=.002, seconds=120), token=b['token'], expected=201)
@@ -278,6 +278,10 @@ class ServerTests(unittest.TestCase):
         self.call('PATCH', '/api/me', {'university_id': 1}, token=token, expected=409)
         self.call('PATCH', '/api/me', {'university_id': 2}, token=token)
         self.call('PATCH', '/api/me', {'nickname': '다시변경'}, token=token)
+        for name in ['x', 'a' * 13, '가' * 13, 'run ner', 'run_ner', '러너!', 'ㄱㄴ', 'runner😀']:
+            self.call('POST', '/api/auth/register', {'nickname': name, 'password': 'Strong-pass-123!', 'university_id': 1}, expected=400)
+            self.call('PATCH', '/api/me', {'nickname': name}, token=token, expected=400)
+        self.call('POST', '/api/auth/register', {'nickname': 'Run2가' + '나' * 7, 'password': 'Strong-pass-123!', 'university_id': 1}, expected=201)
 
     def test_parallel_distinct_runs_no_lost_updates(self):
         token = self.register()['token']
@@ -292,7 +296,7 @@ class ServerTests(unittest.TestCase):
 
     def test_ranking_ties_and_pagination(self):
         self.call('POST', '/api/universities', {'id': 3, 'name': '빈대학'}, token=ADMIN, expected=201)
-        a, b = self.register('a'), self.register('b', 2)
+        a, b = self.register('runnera'), self.register('runnerb', 2)
         self.call('POST', '/api/runs', self.run_body(), token=a['token'], expected=201)
         self.call('POST', '/api/runs', self.run_body(), token=b['token'], expected=201)
         rows = self.call('GET', '/api/rankings?from=0&to=2000')
@@ -364,7 +368,7 @@ class ServerTests(unittest.TestCase):
             self.assertIsNone(db.execute('select image from university_verifications').fetchone()[0])
 
     def test_proof_access_rejection_and_resubmission(self):
-        a, b = self.register('a', verified=False), self.register('b', verified=False)
+        a, b = self.register('runnera', verified=False), self.register('runnerb', verified=False)
         proof = self.upload(a['token'])
         self.assertEqual(self.proof_image(proof['id'], a['token']), PNG)
         self.assertEqual(self.proof_image(proof['id'], ADMIN, admin=True), PNG)
@@ -414,8 +418,8 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.call('GET', root, token=token), [])
 
     def test_verification_history_pagination_and_validation(self):
-        a = self.register('a', verified=False)
-        b = self.register('b', verified=False)
+        a = self.register('runnera', verified=False)
+        b = self.register('runnerb', verified=False)
         with contextlib.closing(sqlite3.connect(self.db)) as db:
             for account, count in ((a, 103), (b, 3)):
                 db.executemany('INSERT INTO university_verifications '
@@ -709,7 +713,8 @@ class ServerTests(unittest.TestCase):
         cases = [('8080', 'http://localhost:5173'), ('127.0.0.1:0', 'http://localhost:5173'),
                  ('127.0.0.1:65536', 'http://localhost:5173'), ('256.0.0.1:8080', 'http://localhost:5173')]
         cases += [('127.0.0.1:8080', origin) for origin in ['http://', 'https://localhost/path', 'https://user@localhost',
-                  'http://localhost:0', 'http://localhost:abc', 'http://localhost/', 'http://local host', 'null']]
+                  'http://localhost:0', 'http://localhost:abc', 'http://localhost/', 'http://local host', 'null',
+                  'http://a,', ',http://a', 'http://a,,http://b', 'http://a, http://b', ','.join(['http://a'] * 9)]]
         for index, (listen, origin) in enumerate(cases):
             with self.subTest(listen=listen, origin=origin):
                 db = self.cwd / f'invalid-{index}.sqlite3'
@@ -919,6 +924,18 @@ class ServerTests(unittest.TestCase):
         finally:
             connection.close()
         self.call('OPTIONS', '/api/me', headers={'Origin': 'https://evil.example', 'Access-Control-Request-Method': 'DELETE'}, expected=403)
+        # The Android app (Capacitor) is the second configured origin.
+        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        try:
+            connection.request('OPTIONS', '/api/me', headers={'Origin': 'https://localhost', 'Access-Control-Request-Method': 'DELETE'})
+            response = connection.getresponse()
+            response.read()
+            self.assertEqual(response.status, 204)
+            self.assertEqual(response.getheader('Access-Control-Allow-Origin'), 'https://localhost')
+        finally:
+            connection.close()
+        for origin in ['https://localhost:5173', 'https://local', 'http://localhost', 'http://localhost:5173,https://localhost']:
+            self.call('GET', '/api/universities', headers={'Origin': origin}, expected=403)
 
     def test_account_password_attempts_are_rate_limited(self):
         account = self.register(verified=False)

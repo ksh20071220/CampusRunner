@@ -48,7 +48,7 @@ Invoke-RestMethod "http://127.0.0.1:8080/api/universities?q=$q"
 
 ## 2. 프런트엔드와 연결
 
-`examples/api-client.js`를 ES 모듈로 가져오세요. 기본 허용 Origin은 `http://localhost:5173`입니다. 다른 개발 주소를 쓸 경우 서버 실행 전에 `$env:CR_ALLOWED_ORIGIN = 'http://localhost:3000'`처럼 **실제 프런트엔드 Origin 하나**를 지정합니다. 뒤에 `/`를 붙이지 않습니다.
+`examples/api-client.js`를 ES 모듈로 가져오세요. 기본 허용 Origin은 `http://localhost:5173`입니다. 다른 개발 주소를 쓸 경우 서버 실행 전에 `$env:CR_ALLOWED_ORIGIN = 'http://localhost:3000'`처럼 **실제 프런트엔드 Origin**을 지정합니다. 뒤에 `/`를 붙이지 않습니다. 안드로이드 앱(`https://localhost`)도 허용하려면 `'https://웹주소,https://localhost'`처럼 공백 없이 쉼표로 최대 8개까지 나열합니다.
 
 ```javascript
 import { CampusRunnerApi } from './api-client.js';
@@ -98,7 +98,7 @@ const rankings = await api.rankings(1792620000, 1792706400);
 - SQLite WAL, 외래 키·유일성 제약, prepared statement, 5초 busy timeout, `BEGIN IMMEDIATE` 트랜잭션을 사용합니다. 읽기·쓰기 요청마다 별도 연결을 사용하며 여러 프로세스에서도 같은 로컬 DB의 중복 방지 제약이 적용됩니다.
 - 대학 점수는 저장된 정상 기록을 SQL로 집계합니다. 별도 합산 카운터를 갱신하는 방식에서 생길 수 있는 이중 반영·증분 누락을 피합니다.
 - 비밀번호: 사용자별 16바이트 무작위 salt, PBKDF2-HMAC-SHA256 600,000회. Windows는 BCrypt, Linux는 OpenSSL을 사용합니다.
-- 세션: 암호학적 난수 32바이트, 응답에 한 번 전달하는 Bearer 토큰. DB에는 SHA-256 해시만 저장합니다. 7일 만료, 로그아웃 즉시 해당 토큰 폐기, 회원당 최근 8개 세션 유지.
+- 세션: 암호학적 난수 32바이트, 응답에 한 번 전달하는 Bearer 토큰. DB에는 SHA-256 해시만 저장합니다. 30일 만료, 로그아웃 즉시 해당 토큰 폐기, 회원당 최근 8개 세션 유지.
 - 가입·로그인은 원격 IP 기준 60초에 30회로 제한합니다. X-Forwarded-For를 신뢰하지 않으므로 리버스 프록시를 쓰면 이 제한은 프록시 IP에 합산됩니다. 여러 사용자의 공개 서비스에는 프록시에서 실제 IP 기준 제한도 구성하세요.
 - JSON 본문 최대 2MiB·깊이 32·토큰 180,000개, GPS 최대 20,000개, 인증 사진 최대 5MiB, 요청 읽기 제한 15초입니다. 중복 JSON 키·잘못된 숫자 문법·NUL·잘못된 UTF-8·쿼리 인코딩을 차단합니다. 중복 인증/길이 헤더와 Transfer-Encoding도 거부하며 보호된 쓰기 요청은 본문을 읽기 전에 인증합니다.
 - Linux에서 새로 만드는 DB·WAL·저널은 umask 077을 적용합니다. 기존 파일 권한과 Windows ACL을 자동 변경하지는 않습니다. DB·백업 디렉터리는 운영 계정만 접근하도록 설정하세요.

@@ -46,7 +46,8 @@ if (-not $url) { throw "터널 주소를 받지 못했어요. $log 를 확인하
 
 # 4) 서버와 화면을 각각 새 창에서 실행 (둘 다 이 HTTPS 주소를 허용/사용)
 Write-Host '[4/4] 서버와 화면을 실행하는 중...'
-$env:CR_ALLOWED_ORIGIN = $url
+# 두 번째 주소(https://localhost)는 안드로이드 앱(Capacitor)의 화면 주소다. (ANDROID_APP_KO.md)
+$env:CR_ALLOWED_ORIGIN = "$url,https://localhost"
 $env:VITE_API_BASE_URL = $url
 Start-Process powershell -ArgumentList '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $root 'backend\start-server.ps1')`""
 Start-Process powershell -WorkingDirectory (Join-Path $root 'frontend') -ArgumentList '-NoExit', '-ExecutionPolicy', 'Bypass', '-Command', 'npx vite --config vite.phone.config.js'

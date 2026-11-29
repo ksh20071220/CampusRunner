@@ -4,6 +4,7 @@ import { AccountRuns } from "../services/account-runs.js";
 import { browserStorage } from "../services/run-saver.js";
 import { MockApi } from "../mock/mock-api.js";
 import { MockGeolocation } from "../mock/mock-geolocation.js";
+import { NativeBackgroundGeolocation, isNativeApp } from "../native/background-geolocation.js";
 import { normalizeApiError } from "../lib/messages.js";
 
 // 앱 전체가 공유하는 상태: API 클라이언트, 로그인 회원, GPS 측정기, 저장 서비스.
@@ -12,18 +13,41 @@ import { normalizeApiError } from "../lib/messages.js";
 const sessionKey = (scope) => `campusrunner.session.v2.${encodeURIComponent(scope)}`;
 const AppContext = createContext(null);
 
+export const NATIVE_API_KEY = "campusrunner.native-api-base";
+
+/** 앱(Capacitor)에서 쓸 서버 주소. https://로 시작하는 Origin만 받는다. 잘못되면 null. */
+export function normalizeApiBase(raw) {
+  try {
+    const url = new URL(String(raw).trim());
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
 function readConfig() {
   const params = new URLSearchParams(window.location.search);
+  const native = isNativeApp();
   const mock = params.has("mock") || import.meta.env.VITE_MOCK === "1";
   const envBase = import.meta.env.VITE_API_BASE_URL;
-  // 서버 기본 Listen이 IPv4(127.0.0.1)이므로 localhost(IPv6 ::1로 갈 수 있음)는 127.0.0.1로 바꾼다.
-  // 휴대폰에서 PC IP(예: 192.168.0.12:5173)로 접속하면 같은 IP의 8080을 쓴다.
-  const host = window.location.hostname === "localhost" ? "127.0.0.1" : window.location.hostname;
-  const apiBase = envBase || `${window.location.protocol}//${host}:8080`;
+  let apiBase;
+  if (native) {
+    // 앱 안의 화면 주소(https://localhost)에는 서버가 없으므로, 저장한 서버 주소 또는 빌드 때 넣은 주소를 쓴다.
+    let saved = null;
+    try { saved = normalizeApiBase(localStorage.getItem(NATIVE_API_KEY) || ""); } catch { /* 없음 */ }
+    apiBase = saved || normalizeApiBase(envBase || "") || "";
+  } else {
+    // 서버 기본 Listen이 IPv4(127.0.0.1)이므로 localhost(IPv6 ::1로 갈 수 있음)는 127.0.0.1로 바꾼다.
+    // 휴대폰에서 PC IP(예: 192.168.0.12:5173)로 접속하면 같은 IP의 8080을 쓴다.
+    const host = window.location.hostname === "localhost" ? "127.0.0.1" : window.location.hostname;
+    apiBase = envBase || `${window.location.protocol}//${host}:8080`;
+  }
   return {
+    native,
     mock,
     apiBase,
-    scope: mock ? "mock" : new URL(apiBase).href.replace(/\/$/, ""),
+    scope: mock ? "mock" : apiBase ? new URL(apiBase).href.replace(/\/$/, "") : "unset",
     mockFail: Number(params.get("fail") || 0),
     mockReset: params.has("reset"),
     gpsFail: params.get("gpsfail"),
@@ -36,26 +60,45 @@ function createServices(config) {
     : new CampusRunnerApi(config.apiBase);
 
   const accounts = new AccountRuns({ api, scope: config.scope,
-    trackerOptions: () => config.mock ? { geolocation: new MockGeolocation({ failMode: config.gpsFail }) } : {},
-    insecureContext: !config.mock && !window.isSecureContext });
+    trackerOptions: () => config.mock ? { geolocation: new MockGeolocation({ failMode: config.gpsFail }) }
+      // 앱에서는 권한 창을 기다리는 시간이 있어 첫 위치 대기를 90초로 늘린다.
+      : config.native ? { geolocation: new NativeBackgroundGeolocation(), firstFixTimeoutMs: 90_000 } : {},
+    insecureContext: !config.mock && !config.native && !window.isSecureContext });
   const saved = readSession(config.scope);
   if (saved?.token) api.token = saved.token;
   const binding = accounts.activateSession(saved);
   return { api, accounts, saver: accounts.saver, initialSession: saved, initialBinding: binding };
 }
 
-function readSession(scope) {
+// "로그인 유지"를 켜면 토큰을 localStorage(앱·브라우저를 닫아도 유지)에, 끄면 sessionStorage(탭을 닫으면 삭제)에 둔다.
+const REMEMBER_KEY = "campusrunner.remember-login";
+
+function readRemember() {
   try {
-    return JSON.parse(browserStorage("sessionStorage")?.getItem(sessionKey(scope)) || "null");
+    return browserStorage("localStorage")?.getItem(REMEMBER_KEY) !== "0";
   } catch {
-    return null;
+    return true;
   }
 }
 
-function writeSession(scope, session) {
+function readSession(scope) {
+  for (const kind of ["localStorage", "sessionStorage"]) {
+    try {
+      const saved = JSON.parse(browserStorage(kind)?.getItem(sessionKey(scope)) || "null");
+      if (saved?.token) return saved;
+    } catch {
+      /* 손상된 값은 무시 */
+    }
+  }
+  return null;
+}
+
+function writeSession(scope, session, remember) {
+  const [keep, drop] = remember ? ["localStorage", "sessionStorage"] : ["sessionStorage", "localStorage"];
   try {
-    if (session) browserStorage("sessionStorage")?.setItem(sessionKey(scope), JSON.stringify(session));
-    else browserStorage("sessionStorage")?.removeItem(sessionKey(scope));
+    browserStorage(drop)?.removeItem(sessionKey(scope));
+    if (session) browserStorage(keep)?.setItem(sessionKey(scope), JSON.stringify(session));
+    else browserStorage(keep)?.removeItem(sessionKey(scope));
   } catch {
     /* 저장 실패 시 이번 탭 메모리로만 유지 */
   }
@@ -67,21 +110,30 @@ export function AppProvider({ children }) {
   const { api, accounts, saver } = services;
   const [binding, setBinding] = useState(services.initialBinding);
 
-  // 토큰은 sessionStorage(탭을 닫으면 삭제)에 둔다. 러닝 중 실수로 새로고침해도 다시 로그인하지 않게 한다.
   const [session, setSession] = useState(services.initialSession);
   const [authChecked, setAuthChecked] = useState(!session);
   const [dataVersion, setDataVersion] = useState(0);
+  const [rememberLogin, setRememberState] = useState(readRemember);
+
+  const setRememberLogin = useCallback((value) => {
+    try {
+      browserStorage("localStorage")?.setItem(REMEMBER_KEY, value ? "1" : "0");
+    } catch {
+      /* 설정 저장 실패는 무시 */
+    }
+    setRememberState(value);
+  }, []);
 
   const applySession = useCallback(
     (user) => {
       const next = user ? { ...user, token: user.token ?? api.token } : null;
       api.token = next?.token ?? null;
       setBinding(accounts.activateSession(next));
-      writeSession(config.scope, next);
+      writeSession(config.scope, next, rememberLogin);
       setSession(next);
       setAuthChecked(true);
     },
-    [api, accounts, config.scope],
+    [api, accounts, config.scope, rememberLogin],
   );
 
   // 저장된 토큰이 아직 유효한지 확인하고 프로필을 최신으로 맞춘다.
@@ -189,8 +241,10 @@ export function AppProvider({ children }) {
       syncProfile,
       handleAuthError,
       dataVersion,
+      rememberLogin,
+      setRememberLogin,
     }),
-    [config, api, saver, binding, session, authChecked, login, register, logout, refreshMe, syncProfile, handleAuthError, dataVersion],
+    [config, api, saver, binding, session, authChecked, login, register, logout, refreshMe, syncProfile, handleAuthError, dataVersion, rememberLogin, setRememberLogin],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
