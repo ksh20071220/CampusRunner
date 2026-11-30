@@ -159,7 +159,7 @@ rankings: 기본 limit 100, 최대 500. me/runs: 기본 limit 50, 최대 200. �
 
 | HTTP | 주요 코드 | 처리 |
 | --- | --- | --- |
-| 400 | invalid_request, invalid_json, invalid_query, invalid_logout, invalid_account_deletion, invalid_password_change, password_unchanged, invalid_credentials_format, invalid_profile, invalid_university, invalid_run, invalid_point_count, invalid_gps_or_future_time, invalid_period, invalid_period_or_pagination, invalid_pagination, university_not_found | 입력 수정 |
+| 400 | invalid_request, invalid_json, invalid_query, invalid_logout, invalid_account_deletion, invalid_password_change, password_unchanged, invalid_credentials_format, invalid_nickname(새 닉네임은 한글·영문·숫자 2~12자), weak_password(새 비밀번호: 숫자+문자, 흔한 비밀번호 불가), invalid_profile, invalid_university, invalid_run, invalid_point_count, invalid_gps_or_future_time, invalid_period, invalid_period_or_pagination, invalid_pagination, university_not_found | 입력 수정 |
 | 401 | authentication_required, invalid_credentials | 재로그인·비밀번호 확인 |
 | 403 | admin_required, origin_not_allowed | 권한·Origin 설정 확인 |
 | 404 | not_found | 경로·본인 소유 기록 확인 |
@@ -171,6 +171,7 @@ rankings: 기본 limit 100, 최대 500. me/runs: 기본 limit 50, 최대 200. �
 | 413 | body_too_large | GPS 표본/본문 크기 확인 |
 | 415 | json_required | Content-Type: application/json 지정 |
 | 429 | auth_rate_limited | Retry-After: 60 이후 재시도 |
+| 429 | account_locked | 같은 닉네임 15분 내 10회 실패. Retry-After(초) 이후 재시도 |
 | 500 | database_error, crypto_error, out_of_memory, internal_error | 서버 로그·상태 확인 |
 | 503 | database_busy, database_unavailable | 잠시 뒤 동일 key로 재시도 |
 

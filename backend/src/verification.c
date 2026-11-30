@@ -142,7 +142,7 @@ static int image(CrRequest *r,int64_t id,int admin) {
         "Content-Disposition: inline; filename=proof.%s\r\nVary: Origin\r\n",mime,length,!strcmp(mime,"image/png")?"png":"jpg");
     {
         const char *origin=mg_get_header(r->conn,"Origin");
-        if (origin && !strcmp(origin,r->server->allowed_origin)) mg_printf(r->conn,"Access-Control-Allow-Origin: %s\r\n",origin);
+        if (origin && cr_origin_allowed(r->server,origin)) mg_printf(r->conn,"Access-Control-Allow-Origin: %s\r\n",origin);
     }
     mg_printf(r->conn,"\r\n");
     if (data && length>0) mg_write(r->conn,data,(size_t)length);

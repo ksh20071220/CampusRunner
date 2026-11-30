@@ -1,9 +1,22 @@
 # Replace api.example.com with your DNS name. Run Caddy on the host with
 # the compose service bound to 127.0.0.1:8080. Caddy terminates HTTPS.
+# Start the API with CR_CLIENT_IP_HEADER=X-Forwarded-For so that per-IP login
+# limits see the real client instead of Caddy's 127.0.0.1. Caddy appends the
+# client address as the right-most X-Forwarded-For entry, which the API uses.
 api.example.com {
     request_body {
         # 5 MiB proof upload; the API separately limits JSON to 2 MiB.
         max_size 5242880
     }
-    reverse_proxy 127.0.0.1:8080
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        X-Frame-Options "DENY"
+        -Server
+    }
+    reverse_proxy 127.0.0.1:8080 {
+        # Drop any client-supplied value; Caddy then sets its own.
+        header_up -CF-Connecting-IP
+    }
 }

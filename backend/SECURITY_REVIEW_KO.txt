@@ -127,3 +127,44 @@ CampusRunner 코드·백엔드 보안 점검 기록
   CMake/CTest는 api_client를 포함한 6개 묶음을 통과했고 MSVC 정적 분석도 경고 없이 종료했다.
   기능별 완료 범위/회원 화면 연결/이메일 분실 복구와 운영자 계정의 미구현 범위는
   FEATURE_STATUS_KO.txt와 API.md를 따른다.
+
+9. 회원 입력·모바일 앱·인증 강화 점검 (2026-11-29)
+
+  A. Chrome "비밀번호 유출" 경고
+     원인은 사이트 침해가 아니라 목업 기본 비밀번호 password123이 공개 유출 목록에 있던 것.
+     목업 기본값을 바꾸고, 새 비밀번호에 흔한 비밀번호/숫자만/문자만/같은 문자 반복을
+     서버(weak_password)와 화면에서 모두 거부한다. 기존 비밀번호 로그인은 그대로 허용한다.
+  B. 계정별 로그인 잠금
+     기존 제한은 IP당 1분 30회뿐이라 터널·프록시 뒤에서는 전원이 한 IP를 공유했다.
+     같은 닉네임 15분 내 10회 실패 시 그 계정만 15분 429(account_locked). 성공 시 초기화.
+     공격자가 남의 계정을 15분간 잠글 수 있는 트레이드오프가 있다(무차별 대입 방지 우선).
+  C. 프록시 뒤 실제 접속자 IP
+     CR_CLIENT_IP_HEADER=CF-Connecting-IP|X-Forwarded-For를 지정하고 접속 상대가
+     127.0.0.1/::1일 때만 그 헤더를 IP 제한에 쓴다. 형식이 틀리면 소켓 주소로 돌아간다.
+     X-Forwarded-For는 맨 오른쪽(우리 프록시가 붙인) 값만 쓰며 중복 헤더는 거부한다.
+     phone-test.ps1은 CF-Connecting-IP, Caddyfile은 X-Forwarded-For를 쓰도록 안내한다.
+  D. 닉네임 규칙
+     새 닉네임/변경은 완성형 한글·영문·숫자 2~12자만(서버 invalid_nickname). 기존 이름 로그인은 유지.
+  E. 관리자 비밀번호 교체
+     campus_server --reset-admin-password <db> admin (stdin)과 reset-admin-password.ps1 추가.
+     교체 시 모든 관리자 세션과 로그인 제한을 비운다. 새 비밀번호는 출력하지 않고 ACL 파일에만 저장.
+  F. CORS 다중 Origin
+     CR_ALLOWED_ORIGIN에 쉼표로 최대 8개(공백 금지). 정확히 일치할 때만 허용.
+  G. 회원 세션 30일 + 로그인 유지
+     "로그인 유지"가 켜지면 토큰을 localStorage에 둔다. 배포 빌드 index.html에 CSP를 넣어
+     외부 스크립트·인라인 스크립트·object를 막아 XSS로 인한 토큰 탈취 위험을 줄였다.
+     (개발 서버는 HMR 때문에 CSP 없음.) 공용 기기에서는 체크를 끄도록 안내한다.
+  H. 안드로이드 앱(Capacitor)
+     allowBackup=false와 데이터 추출 규칙으로 토큰·임시 GPS의 백업 유출을 막았다.
+     cleartext(http) 통신을 금지하고, 플러그인 위치 서비스의 exported=true를 false로 덮어썼다.
+     앱 서버 주소는 https만 받는다.
+  I. 사진 첨부
+     브라우저에서 다시 그려 JPG로 바꾸므로 촬영 위치(GPS) 등 EXIF가 서버로 가지 않는다.
+     서버의 구조 검사(형식·크기·치수)는 그대로다.
+  J. 확인한 기존 강점(변경 없음)
+     PBKDF2-SHA256 60만 회, 토큰 SHA-256 저장, 상수 시간 비교, 없는 회원도 같은 해시 계산,
+     prepared statement, 엄격 JSON·헤더·쿼리 검사, 본문 읽기 전 인증, 관리자 세션 8시간.
+  K. 남은 일
+     관리자 비밀번호가 대화/메신저 등에 노출됐다면 reset-admin-password.ps1로 교체한다.
+     관리자 로그인은 전역 1분 12회 제한이라 외부 공개 시 프록시 접근 제한(IP 허용 목록)을 권한다.
+     실제 휴대폰/Android Studio 빌드, iOS는 이 PC에서 검증하지 못했다.

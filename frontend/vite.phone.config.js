@@ -8,6 +8,8 @@ export default mergeConfig(base, {
   server: {
     allowedHosts: [".trycloudflare.com"],
     hmr: false,
+    // 안드로이드 앱(https://localhost)의 CORS 요청은 Vite가 대신 답하지 않고 C 서버가 직접 검사한다.
+    cors: false,
     proxy: {
       "/api": "http://127.0.0.1:8080",
       "/health": "http://127.0.0.1:8080",

@@ -98,7 +98,7 @@ export class MockApi {
   }
   _seed() {
     const db = { members: [], runs: [], nextRunId: 1, sessions: {} };
-    db.members.push({ id: 1, nickname: "새벽러너", password: "password123", university_id: 1, verification_status: "approved" });
+    db.members.push({ id: 1, nickname: "새벽러너", password: "Dawn-runner-2026", university_id: 1, verification_status: "approved" });
     const now = Math.floor(Date.now() / 1000);
     // 최근 10주 동안 주 1~3회 러닝
     for (let week = 9; week >= 0; week -= 1) {
@@ -185,6 +185,7 @@ export class MockApi {
 
   async register(nickname, password, universityId) {
     await wait(300);
+    if (!/^[가-힣A-Za-z0-9]{2,12}$/.test(nickname)) throw apiError(400, "invalid_nickname");
     if (this.db.members.some((m) => m.nickname === nickname)) throw apiError(409, "nickname_taken");
     if (new TextEncoder().encode(password).length < 8) throw apiError(400, "invalid_credentials_format");
     const member = { id: this.db.members.length + 1, nickname, password, university_id: universityId, verification_status: "not_submitted" };

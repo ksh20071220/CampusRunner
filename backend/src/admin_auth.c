@@ -14,19 +14,59 @@ static int valid_username(const char *name) {
         strspn(name,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==strlen(name);
 }
 
-int cr_create_admin(const char *path, const char *username) {
-    sqlite3 *db=NULL;
-    sqlite3_stmt *s;
+/* Read one administrator password line from stdin and derive its hash. */
+static int read_admin_secret(unsigned char salt[16], unsigned char hash[32]) {
     char password[131];
-    unsigned char salt[16], hash[32];
-    int step;
-    if (!valid_username(username) || !fgets(password,sizeof(password),stdin)) return 2;
+    int ok;
+    if (!fgets(password,sizeof(password),stdin)) return 2;
     if (password[strcspn(password,"\r\n")]=='\0') return 2;
     password[strcspn(password,"\r\n")]='\0';
     if (strlen(password)<16 || strlen(password)>128 ||
         strspn(password,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=strlen(password)) return 2;
-    if (!cr_random(salt,sizeof(salt)) || !cr_password(password,salt,CR_PASSWORD_ITERATIONS,hash) ||
-        !cr_db_init(path) || !cr_db_open(path,&db)) return 1;
+    ok=cr_random(salt,16) && cr_password(password,salt,CR_PASSWORD_ITERATIONS,hash);
+    {   /* Best-effort wipe; volatile keeps the compiler from dropping it. */
+        volatile char *wipe=password;
+        size_t i;
+        for (i=0; i<sizeof(password); ++i) wipe[i]=0;
+    }
+    return ok ? 0 : 1;
+}
+
+/* Replace the administrator password and revoke every administrator session. */
+int cr_reset_admin_password(const char *path, const char *username) {
+    sqlite3 *db=NULL;
+    sqlite3_stmt *s=NULL;
+    unsigned char salt[16], hash[32];
+    int step, result;
+    if (!valid_username(username)) return 2;
+    result=read_admin_secret(salt,hash);
+    if (result) return result;
+    if (!cr_db_init(path) || !cr_db_open(path,&db)) return 1;
+    if (!cr_db_exec(db,"BEGIN IMMEDIATE")) { sqlite3_close(db); return 1; }
+    s=cr_db_prepare(db,"UPDATE administrators SET salt=?,password_hash=? WHERE username=?");
+    if (!s) goto fail;
+    sqlite3_bind_blob(s,1,salt,16,SQLITE_TRANSIENT); sqlite3_bind_blob(s,2,hash,32,SQLITE_TRANSIENT);
+    sqlite3_bind_text(s,3,username,-1,SQLITE_TRANSIENT);
+    step=sqlite3_step(s); sqlite3_finalize(s); s=NULL;
+    if (step!=SQLITE_DONE) goto fail;
+    if (sqlite3_changes(db)!=1) { cr_db_exec(db,"ROLLBACK"); sqlite3_close(db); fputs("Administrator not found.\n",stderr); return 3; }
+    if (!cr_db_exec(db,"DELETE FROM admin_sessions; DELETE FROM admin_login_limit; COMMIT")) goto fail;
+    sqlite3_close(db);
+    puts("Administrator password replaced. All administrator sessions were signed out.");
+    return 0;
+fail:
+    sqlite3_finalize(s); cr_db_exec(db,"ROLLBACK"); sqlite3_close(db); return 1;
+}
+
+int cr_create_admin(const char *path, const char *username) {
+    sqlite3 *db=NULL;
+    sqlite3_stmt *s;
+    unsigned char salt[16], hash[32];
+    int step, result;
+    if (!valid_username(username)) return 2;
+    result=read_admin_secret(salt,hash);
+    if (result) return result;
+    if (!cr_db_init(path) || !cr_db_open(path,&db)) return 1;
     s=cr_db_prepare(db,"INSERT INTO administrators(id,username,salt,password_hash) VALUES(1,?,?,?)");
     if (s) {
         sqlite3_bind_text(s,1,username,-1,SQLITE_TRANSIENT);

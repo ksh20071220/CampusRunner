@@ -113,8 +113,45 @@ export class RunTracker {
     this.resolveStart = null;
     this.rejectStart = null;
     this.listeners = new Set();
+    this.visibilityTarget = globalThis.document ?? null;
+    this._onVisibility = () => {
+      if (this.visibilityTarget?.visibilityState === "visible") this.refreshWatch();
+    };
 
     this._restoreDraft();
+  }
+
+  /**
+   * Re-arm GPS after the page returns from the background. Mobile browsers may
+   * silently drop a watchPosition while the screen is off or another app is
+   * open; restarting it (plus one immediate fix) resumes the same run.
+   */
+  refreshWatch() {
+    if (this.status !== "running" || this.geolocation.keepsRunningInBackground) return false;
+    this._clearWatch();
+    try {
+      this.watchId = this.geolocation.watchPosition(
+        (position) => this._onPosition(position),
+        (error) => this._onPositionError(error),
+        this.positionOptions,
+      );
+      this.geolocation.getCurrentPosition?.(
+        (position) => this._onPosition(position),
+        () => {},
+        { ...this.positionOptions, maximumAge: 0 },
+      );
+    } catch (error) {
+      this._setError(makeError("geolocation_start_failed", error?.message || "Could not restart GPS tracking."));
+      return false;
+    }
+    return true;
+  }
+
+  _listenVisibility(on) {
+    const target = this.visibilityTarget;
+    if (!target?.addEventListener) return;
+    target.removeEventListener("visibilitychange", this._onVisibility);
+    if (on) target.addEventListener("visibilitychange", this._onVisibility);
   }
 
   subscribe(listener) {
@@ -188,6 +225,7 @@ export class RunTracker {
         (error) => this._onPositionError(error),
         this.positionOptions,
       );
+      this._listenVisibility(true);
     } catch (error) {
       this._fail(makeError("geolocation_start_failed", error?.message || "Could not start GPS tracking."));
     }
@@ -502,6 +540,7 @@ export class RunTracker {
   }
 
   _clearTimers() {
+    this._listenVisibility(false);
     if (this.firstFixTimer !== null) clearTimeout(this.firstFixTimer);
     if (this.elapsedTimer !== null) clearInterval(this.elapsedTimer);
     this.firstFixTimer = null;

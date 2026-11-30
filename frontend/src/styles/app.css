@@ -272,6 +272,9 @@ h1, h2, h3, p { margin: 0; }
 }
 .form input:focus { outline: none; border-color: var(--green-2); background: #fff; box-shadow: 0 0 0 3px #e3edda; }
 .form .btn { margin-top: 14px; }
+.form input[aria-invalid="true"] { border-color: var(--bad-ink); }
+.form .remember-login { display: flex; align-items: center; gap: 9px; margin-top: 12px; cursor: pointer; }
+.form .remember-login input { width: 20px; height: 20px; padding: 0; margin: 0; accent-color: var(--green); }
 .form-error { color: var(--bad-ink); font-size: 13px; font-weight: 600; }
 .picker { display: flex; flex-direction: column; gap: 6px; }
 .picker__list {

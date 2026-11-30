@@ -20,9 +20,11 @@ export default function Run() {
 
   const { status } = snapshot;
   const active = status === "running" || status === "starting";
-  const wake = useWakeLock(active);
+  // 앱에서는 알림창(포그라운드 서비스)이 화면이 꺼져도 GPS를 계속 받으므로 화면 켜두기·꺼짐 경고가 필요 없다.
+  const native = app.config.native;
+  const wake = useWakeLock(active && !native);
   useLeaveGuard(active);
-  const [hiddenFor, clearHidden] = useHiddenNotice(status === "running");
+  const [hiddenFor, clearHidden] = useHiddenNotice(status === "running" && !native);
 
   // 저장까지 끝난 이전 러닝은 새 러닝 준비 화면에서 보여주지 않는다.
   const showCurrent =
@@ -117,7 +119,10 @@ export default function Run() {
           브라우저는 화면이 꺼지면 위치 수신을 멈출 수 있어요. 2분 넘게 끊기면 의심 기록이 돼요.
         </Notice>
       )}
-      {active && wake.supported && !wake.held && (
+      {active && native && (
+        <p className="hint center">화면을 끄거나 다른 앱을 써도 측정이 계속돼요. 상단 알림에서 측정 중인지 확인할 수 있어요.</p>
+      )}
+      {active && !native && wake.supported && !wake.held && (
         <p className="hint center">이 기기에서는 화면 꺼짐 방지를 켜지 못했어요. 화면을 켜 둔 채로 달려 주세요.</p>
       )}
 

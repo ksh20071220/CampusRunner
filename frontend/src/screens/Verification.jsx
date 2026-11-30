@@ -4,7 +4,7 @@ import { Badge, Notice, Spinner, SubHeader } from "../components/ui.jsx";
 import { apiMessage, VERIFICATION_LABEL } from "../lib/messages.js";
 import { dateTime } from "../lib/format.js";
 import { UniversityVerification } from "../services/university-verification.js";
-import { DOCUMENT_TYPES, inspectProof, verificationError } from "../services/verification-files.js";
+import { DOCUMENT_TYPES, prepareProof, verificationError } from "../services/verification-files.js";
 
 const EXPLANATIONS = {
   not_submitted: ["우리 학교 러너로 인증하기", "학생증이나 합격증을 제출하면 운영진이 직접 확인해요. 승인 후 내 정상 러닝 기록이 학교 점수에 반영돼요."],
@@ -77,8 +77,8 @@ export default function Verification() {
     const version = fileVersion.current;
     setCheckingFile(true);
     try {
-      const dimensions = await inspectProof(file);
-      if (alive.current && version === fileVersion.current) setPhoto({ file, dimensions, version });
+      const prepared = await prepareProof(file);
+      if (alive.current && version === fileVersion.current) setPhoto({ ...prepared, originalName: file.name, version });
     } catch (raw) {
       if (alive.current && version === fileVersion.current) {
         setFileError(raw.status ? raw : verificationError("proof_read_failed"));
@@ -138,8 +138,8 @@ export default function Verification() {
         {DOCUMENT_TYPES.map(type => <option key={type.value} value={type.value}>{type.label}</option>)}
       </select></label>
       <div className="verification-file">
-        <label className="verification-field" htmlFor="proof-file"><span>서류 사진</span><span className="hint">JPG·PNG 한 장, 최대 5MiB · HEIC·PDF는 변환 후 선택해 주세요.</span></label>
-        <input ref={input} id="proof-file" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" onChange={selectPhoto} disabled={disabled || checkingFile} aria-describedby="proof-retention" />
+        <label className="verification-field" htmlFor="proof-file"><span>서류 사진</span><span className="hint">사진 한 장 · 갤러리 사진이나 카메라로 바로 찍어도 돼요. 자동으로 JPG로 바꾸고 크기를 줄여요.</span></label>
+        <input ref={input} id="proof-file" type="file" accept="image/*" onChange={selectPhoto} disabled={disabled || checkingFile} aria-describedby="proof-retention" />
       </div>
       {checkingFile && <Spinner label="사진 확인 중" />}
       {preview && <figure className="verification-preview">
