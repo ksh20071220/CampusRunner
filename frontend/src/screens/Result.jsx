@@ -6,7 +6,7 @@ import { previewOf } from "../lib/geo.js";
 import { navigate } from "../lib/router.js";
 import { discardRun } from "../services/run-actions.js";
 import StorageNotice from "../components/StorageNotice.jsx";
-import RouteMap from "../components/RouteMap.jsx";
+import RouteMap from "../components/LazyRouteMap.jsx";
 import { AcceptBadge, RunStats, UniversityNote } from "../components/RunSummary.jsx";
 import { Badge, Empty, Notice, Stat, SubHeader } from "../components/ui.jsx";
 

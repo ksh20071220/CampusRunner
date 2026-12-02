@@ -1,17 +1,20 @@
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useApp, useTrackerSnapshot } from "./state/AppContext.jsx";
 import { navigate, useRoute } from "./lib/router.js";
 import { duration, km } from "./lib/format.js";
 import { BottomNav, Spinner } from "./components/ui.jsx";
 import Login from "./screens/Login.jsx";
-import AdminReview from "./screens/AdminReview.jsx";
 import Home from "./screens/Home.jsx";
-import Run from "./screens/Run.jsx";
-import Result from "./screens/Result.jsx";
-import Records from "./screens/Records.jsx";
-import RecordDetail from "./screens/RecordDetail.jsx";
-import Verification from "./screens/Verification.jsx";
-import Rankings from "./screens/Rankings.jsx";
+import { lazyScreen, preloadAll } from "./lib/lazy.js";
+
+// 로그인·홈만 첫 번들에 넣고 나머지 화면은 따로 나눠 받는다.
+const AdminReview = lazyScreen(() => import("./screens/AdminReview.jsx"));
+const Run = lazyScreen(() => import("./screens/Run.jsx"));
+const Result = lazyScreen(() => import("./screens/Result.jsx"));
+const Records = lazyScreen(() => import("./screens/Records.jsx"));
+const RecordDetail = lazyScreen(() => import("./screens/RecordDetail.jsx"));
+const Verification = lazyScreen(() => import("./screens/Verification.jsx"));
+const Rankings = lazyScreen(() => import("./screens/Rankings.jsx"));
 
 export default function App() {
   const { user, authChecked, saver } = useApp();
@@ -19,6 +22,11 @@ export default function App() {
   const route = useRoute();
   const snapshot = useTrackerSnapshot();
   const running = snapshot.status === "running" || snapshot.status === "starting";
+
+  // 로그인 뒤 남은 화면 코드를 미리 받아 둔다. 러닝 중 인터넷이 끊겨도 결과·기록 화면을 열 수 있다.
+  useEffect(() => {
+    if (user) preloadAll();
+  }, [user]);
 
   // 로그인 상태에 맞게 주소 정리
   useEffect(() => {
@@ -34,7 +42,13 @@ export default function App() {
       </div>
     );
   }
-  if (adminSession) return <AdminReview session={adminSession} onLogout={() => setAdminSession(null)} />;
+  if (adminSession) {
+    return (
+      <Suspense fallback={<div className="app"><Spinner /></div>}>
+        <AdminReview session={adminSession} onLogout={() => setAdminSession(null)} />
+      </Suspense>
+    );
+  }
 
   if (!user) {
     return (
@@ -49,7 +63,9 @@ export default function App() {
   return (
     <div className={`app ${hideNav ? "" : "app--with-nav"}`}>
       {running && route.name !== "run" && <RunningBar snapshot={snapshot} />}
-      <Screen route={route} />
+      <Suspense fallback={<Spinner />}>
+        <Screen route={route} />
+      </Suspense>
       {!hideNav && <BottomNav active={route.name} />}
     </div>
   );

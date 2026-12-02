@@ -2,7 +2,7 @@ import { useApp, useAuthErrorGuard } from "../state/AppContext.jsx";
 import { useAsync } from "../lib/hooks.js";
 import { apiMessage, normalizeApiError } from "../lib/messages.js";
 import { dateTime } from "../lib/format.js";
-import RouteMap from "../components/RouteMap.jsx";
+import RouteMap from "../components/LazyRouteMap.jsx";
 import { AcceptBadge, RunStats, UniversityNote } from "../components/RunSummary.jsx";
 import { Notice, Spinner, SubHeader } from "../components/ui.jsx";
 

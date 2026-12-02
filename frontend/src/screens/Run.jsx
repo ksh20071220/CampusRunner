@@ -6,7 +6,7 @@ import { gpsMessage } from "../lib/messages.js";
 import { navigate } from "../lib/router.js";
 import { discardRun, finishRun, startRun } from "../services/run-actions.js";
 import StorageNotice from "../components/StorageNotice.jsx";
-import RouteMap from "../components/RouteMap.jsx";
+import RouteMap from "../components/LazyRouteMap.jsx";
 import { Badge, Notice, Stat, SubHeader } from "../components/ui.jsx";
 
 export default function Run() {
