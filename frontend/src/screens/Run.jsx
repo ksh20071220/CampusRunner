@@ -88,6 +88,13 @@ export default function Run() {
       )}
 
       <StorageNotice state={saverState} />
+      {/* 웹은 화면이 꺼지면 브라우저가 GPS를 멈춘다. 시작 전에 미리 알려 준다. (앱은 백그라운드 측정 가능) */}
+      {!native && !showCurrent && (
+        <Notice tone="warn" title="화면을 켜 둔 채로 달려 주세요">
+          웹에서는 화면이 꺼지거나 다른 앱으로 넘어가면 위치 기록이 멈춰요. 2분 넘게 끊기면 그 러닝은 의심 기록이 되어
+          순위에 들어가지 않아요. 화면을 끄고 달리려면 안드로이드 앱을 써 주세요.
+        </Notice>
+      )}
       <RouteMap
         points={points}
         live={active}
@@ -116,7 +123,10 @@ export default function Run() {
             </button>
           }
         >
-          브라우저는 화면이 꺼지면 위치 수신을 멈출 수 있어요. 2분 넘게 끊기면 의심 기록이 돼요.
+          브라우저는 화면이 꺼지면 위치 수신을 멈춰요.{" "}
+          {hiddenFor > 120
+            ? "2분 넘게 끊겨서 이번 러닝은 의심 기록이 되어 순위에서 빠질 수 있어요."
+            : "2분 넘게 끊기면 의심 기록이 되니 화면을 켜 둔 채로 달려 주세요."}
         </Notice>
       )}
       {active && native && (
