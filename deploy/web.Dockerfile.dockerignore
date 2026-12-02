@@ -1,0 +1,10 @@
+# web.Dockerfile 전용 (빌드 컨텍스트 = 저장소 루트). 필요한 것만 보낸다.
+*
+!frontend
+!backend/examples
+!deploy/Caddyfile
+frontend/node_modules
+frontend/dist
+frontend/android
+frontend/.env
+frontend/.env.*

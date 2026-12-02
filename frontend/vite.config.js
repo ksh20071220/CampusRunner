@@ -58,6 +58,19 @@ export default defineConfig({
       }
     },
   }],
+  build: {
+    target: "es2020",
+    // 앱 코드만 바뀐 배포에서는 React 파일을 다시 받지 않도록 따로 묶는다(브라우저 캐시 재사용).
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (/node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return "react";
+          if (/node_modules[\\/]leaflet[\\/]/.test(id)) return "leaflet";
+          return undefined;
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       // 백엔드 담당이 관리하는 API 클라이언트를 복사하지 않고 그대로 사용한다.

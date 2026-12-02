@@ -1,0 +1,49 @@
+# CampusRunner 운영 배포: 웹 화면 + C API + 자동 HTTPS를 서버 한 대에서 실행한다.
+# 사용법은 deploy/DEPLOY_KO.md 참고.  (deploy 폴더에서) docker compose up -d --build
+#
+#   휴대폰/브라우저 ──HTTPS──▶ web (Caddy: 인증서, 화면 파일, 압축)
+#                                 └─ /api, /health ─▶ api (C 서버, 127.0.0.1:8080) ─▶ SQLite
+#
+# api는 web과 같은 네트워크 공간(network_mode: service:web)을 쓴다.
+#  - C 서버는 127.0.0.1에만 열려 인터넷에서 직접 접근할 수 없다.
+#  - C 서버는 127.0.0.1에서 온 요청의 X-Forwarded-For만 믿는데, Caddy가 바로 그 주소에서 전달하므로
+#    로그인 시도 제한이 실제 접속자 IP 기준으로 동작한다.
+name: campusrunner
+
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
+      args:
+        # 웹 화면과 API가 같은 주소를 쓴다.
+        VITE_API_BASE_URL: https://${DOMAIN:?deploy/.env에 DOMAIN을 적어 주세요}
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - caddy-data:/data      # HTTPS 인증서. 지우면 재발급(발급 횟수 제한 주의)
+      - caddy-config:/config
+
+  api:
+    build: ../backend
+    restart: unless-stopped
+    network_mode: "service:web"
+    depends_on: [web]
+    environment:
+      CR_ADMIN_TOKEN: ${CR_ADMIN_TOKEN:?deploy/.env에 CR_ADMIN_TOKEN을 적어 주세요 (setup.sh가 만들어 줌)}
+      # 웹 화면 주소 + 안드로이드 앱(Capacitor 화면 주소 https://localhost). setup.sh가 .env에 적는다.
+      CR_ALLOWED_ORIGIN: ${CR_ALLOWED_ORIGIN:?deploy/.env에 CR_ALLOWED_ORIGIN을 적어 주세요}
+      CR_CLIENT_IP_HEADER: X-Forwarded-For
+    command: ["/data/campus.sqlite3", "127.0.0.1:8080"]
+    volumes:
+      - campus-data:/data     # 회원·기록·인증 사진 DB
+
+volumes:
+  campus-data:
+  caddy-data:
+  caddy-config:

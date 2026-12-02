@@ -2,6 +2,7 @@
 backend/build*/
 backend/data/
 backend/backups/
+deploy/backups/
 backend/*.tsv
 backend/*.tsv.tmp
 *.sqlite3
