@@ -5,6 +5,11 @@ name: android-apk
 # - ci/android-apk 브랜치에 푸시할 때 자동 실행
 on:
   workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: "앱 기본 서버 주소 (예: https://xxx.trycloudflare.com). 비우면 apk-config/server-url.txt, 그것도 없으면 앱에서 직접 입력"
+        required: false
+        default: ""
   push:
     branches: [ci/android-apk]
 
@@ -40,6 +45,27 @@ jobs:
       - name: Install web dependencies
         run: npm ci
 
+      # 앱 기본 서버 주소를 정한다. 수동 실행 입력값 → apk-config/server-url.txt 순서.
+      # 둘 다 없으면 주소 없이 빌드하고, 앱 로그인 화면에서 직접 입력한다.
+      - name: Resolve default server address
+        env:
+          INPUT_URL: ${{ github.event.inputs.api_base_url }}
+        run: |
+          url="$INPUT_URL"
+          if [ -z "$url" ] && [ -f ../apk-config/server-url.txt ]; then
+            url="$(tr -d ' \r\n' < ../apk-config/server-url.txt)"
+          fi
+          if [ -n "$url" ]; then
+            if ! printf '%s' "$url" | grep -Eq '^https://[A-Za-z0-9.-]+(:[0-9]+)?/?$'; then
+              echo "::error::서버 주소는 https://호스트 형식이어야 해요: $url"; exit 1
+            fi
+            url="${url%/}"
+            echo "VITE_API_BASE_URL=$url" >> "$GITHUB_ENV"
+            echo "기본 서버 주소: $url"
+          else
+            echo "기본 서버 주소 없음 (앱에서 입력)"
+          fi
+
       # 최신 화면을 빌드해서 android/app/src/main/assets/public에 복사한다.
       - name: Build web app and sync to Android
         run: npm run android:sync
@@ -71,7 +97,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           cp *.apk CampusRunner-debug.apk
-          printf 'source commit: %s\nbuilt at: %s\n' "$GITHUB_SHA" "$(date -u +%FT%TZ)" > BUILD_INFO.txt
+          printf 'source commit: %s\nbuilt at: %s\ndefault server: %s\n' "$GITHUB_SHA" "$(date -u +%FT%TZ)" "${VITE_API_BASE_URL:-(none)}" > BUILD_INFO.txt
           git add CampusRunner-debug.apk BUILD_INFO.txt
           git commit -q -m "Debug APK from ${GITHUB_SHA::7}"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" apk-builds
