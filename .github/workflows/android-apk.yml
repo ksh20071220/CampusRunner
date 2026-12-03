@@ -9,7 +9,7 @@ on:
     branches: [ci/android-apk]
 
 permissions:
-  contents: read
+  contents: write   # apk-builds 브랜치에 최신 APK를 올리기 위해 필요
 
 concurrency:
   group: android-apk-${{ github.ref }}
@@ -61,3 +61,17 @@ jobs:
           path: apk-out/*.apk
           retention-days: 14
           if-no-files-found: error
+
+      # 최신 APK 한 개만 apk-builds 브랜치에 올린다(이전 것은 덮어씀).
+      # GitHub 로그인 없이도 git이나 raw 링크로 받을 수 있게 하기 위함.
+      - name: Publish latest APK to apk-builds branch
+        working-directory: apk-out
+        run: |
+          git init -q -b apk-builds
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp *.apk CampusRunner-debug.apk
+          printf 'source commit: %s\nbuilt at: %s\n' "$GITHUB_SHA" "$(date -u +%FT%TZ)" > BUILD_INFO.txt
+          git add CampusRunner-debug.apk BUILD_INFO.txt
+          git commit -q -m "Debug APK from ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" apk-builds
